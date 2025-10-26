@@ -1,47 +1,31 @@
 import React, { useState } from 'react';
-import { TABS } from './constants';
-import { Tab } from './types';
+import { EtsyProvider } from './contexts/EtsyProvider';
 import Header from './components/Header';
 import Tabs from './components/Tabs';
-import PhotoEnhancer from './components/PhotoEnhancer';
-import MockupGenerator from './components/MockupGenerator';
-import CompetitionAnalysis from './components/CompetitionAnalysis';
-import AltTextGenerator from './components/AltTextGenerator';
-import { EtsyProvider } from './contexts/EtsyProvider';
+import { TABS } from './constants';
+import { Tab } from './types';
 
-const App: React.FC = () => {
+function App() {
   const [activeTab, setActiveTab] = useState<Tab>(TABS[0]);
 
-  const renderContent = () => {
-    switch (activeTab.id) {
-      case 'enhancer':
-        return <PhotoEnhancer />;
-      case 'mockups':
-        return <MockupGenerator />;
-      case 'analysis':
-        return <CompetitionAnalysis />;
-      case 'alt-text':
-        return <AltTextGenerator />;
-      default:
-        return <PhotoEnhancer />;
-    }
-  };
+  const ActiveComponent = activeTab.component;
 
   return (
     <EtsyProvider>
-      <div className="min-h-screen bg-gray-900 font-sans">
+      <div className="min-h-screen bg-gray-900 text-gray-100 font-sans">
         <Header />
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="flex flex-col items-center w-full">
-            <Tabs tabs={TABS} activeTab={activeTab} setActiveTab={setActiveTab} />
-            <div className="mt-8 w-full">
-              {renderContent()}
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+            <div className="mb-8">
+              <Tabs tabs={TABS} activeTab={activeTab} setActiveTab={setActiveTab} />
             </div>
-          </div>
+            <ActiveComponent />
         </main>
+        <footer className="text-center py-4 text-gray-500 text-sm">
+            <p>Powered by Google Gemini API</p>
+        </footer>
       </div>
     </EtsyProvider>
   );
-};
+}
 
 export default App;

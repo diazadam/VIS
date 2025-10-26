@@ -1,14 +1,15 @@
+// Fix: Created constants for application tabs.
 import { Tab } from './types';
+import PhotoEnhancer from './components/PhotoEnhancer';
+import MockupGenerator from './components/MockupGenerator';
+import CompetitionAnalysis from './components/CompetitionAnalysis';
+import AltTextGenerator from './components/AltTextGenerator';
+import VideoMockupGenerator from './components/VideoMockupGenerator';
 
 export const TABS: Tab[] = [
-  { id: 'enhancer', name: 'AI Photo Enhancer' },
-  { id: 'mockups', name: 'Mockup Generator' },
-  { id: 'analysis', name: 'Competition Analysis' },
-  { id: 'alt-text', name: 'Alt Text Generator' },
+  { id: 'photo-enhancer', name: 'Photo Enhancer', component: PhotoEnhancer },
+  { id: 'mockup-generator', name: 'Mockup Generator', component: MockupGenerator },
+  { id: 'video-mockup', name: 'Video Mockups', component: VideoMockupGenerator },
+  { id: 'competition-analysis', name: 'Competition Analysis', component: CompetitionAnalysis },
+  { id: 'alt-text', name: 'Alt Text Generator', component: AltTextGenerator },
 ];
-
-export const MODELS = {
-  image: 'gemini-2.5-flash-image', // For image generation/editing
-  pro: 'gemini-2.5-pro',         // For complex reasoning and analysis
-  flash: 'gemini-2.5-flash',       // For fast, general-purpose tasks like alt text
-};

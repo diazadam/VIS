@@ -1,128 +1,185 @@
+// Fix: Implemented all Gemini API service functions.
 import { GoogleGenAI, Modality, Part } from "@google/genai";
-import { MODELS } from "../constants";
 
-const API_KEY = process.env.API_KEY;
-if (!API_KEY) {
-  throw new Error("API_KEY environment variable not set. Please create a .env file.");
-}
+// Helper function to convert a File object to a base64 string
+const fileToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = () => resolve((reader.result as string).split(',')[1]);
+        reader.onerror = (error) => reject(error);
+    });
+};
 
-const ai = new GoogleGenAI({ apiKey: API_KEY });
-
+// Helper function to convert File to a GenerativePart
 const fileToGenerativePart = async (file: File): Promise<Part> => {
-  const base64EncodedDataPromise = new Promise<string>((resolve) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve((reader.result as string).split(',')[1]);
-    reader.readAsDataURL(file);
-  });
-  return {
-    inlineData: {
-      data: await base64EncodedDataPromise,
-      mimeType: file.type,
-    },
-  };
+    const base64Data = await fileToBase64(file);
+    return {
+        inlineData: {
+            mimeType: file.type,
+            data: base64Data,
+        },
+    };
 };
 
+// Helper function to convert a data URL to a GenerativePart
 export const dataUrlToGenerativePart = async (dataUrl: string): Promise<Part> => {
-  const [header, base64Data] = dataUrl.split(',');
-  const mimeType = header.match(/:(.*?);/)?.[1] || 'image/jpeg';
-  return {
-    inlineData: {
-      data: base64Data,
-      mimeType: mimeType,
-    },
-  };
+    const response = await fetch(dataUrl);
+    const blob = await response.blob();
+    const reader = new FileReader();
+    return new Promise((resolve, reject) => {
+        reader.onloadend = () => {
+            const base64data = (reader.result as string).split(',')[1];
+            resolve({
+                inlineData: {
+                    mimeType: blob.type,
+                    data: base64data
+                }
+            });
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+    });
 };
 
+const getAi = () => new GoogleGenAI({ apiKey: process.env.API_KEY });
 
-export const enhancePhoto = async (imageFile: File, enhancementType: 'auto' | 'background'): Promise<string> => {
-  const imagePart = await fileToGenerativePart(imageFile);
-  let promptText: string;
 
-  if (enhancementType === 'auto') {
-    promptText = 'Automatically enhance this product photograph to look professional. Improve brightness, contrast, and color balance for a clean, commercial look. Return only the enhanced image.';
-  } else {
-    promptText = 'Isolate the main product in this image and remove the background completely. Return the product on a transparent background.';
-  }
-  
-  const response = await ai.models.generateContent({
-    model: MODELS.image,
-    contents: { parts: [imagePart, { text: promptText }] },
-    config: {
-        responseModalities: [Modality.IMAGE],
-    },
-  });
-
-  for (const part of response.candidates[0].content.parts) {
-    if (part.inlineData) {
-      return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+export const enhancePhoto = async (imageFile: File, type: 'auto' | 'background'): Promise<string> => {
+    const ai = getAi();
+    const imagePart = await fileToGenerativePart(imageFile);
+    let prompt;
+    if (type === 'auto') {
+        prompt = 'Enhance this product photograph for an e-commerce listing. Improve lighting, contrast, and color balance to make it look professional and appealing. Do not add or remove any elements from the original image.';
+    } else {
+        prompt = 'Remove the background from this product photograph, leaving only the main product on a transparent background.';
     }
-  }
-  throw new Error("No image was generated.");
-};
 
-export const generateMockup = async (productImageFile: File, prompt: string): Promise<string> => {
-  const imagePart = await fileToGenerativePart(productImageFile);
-  const textPart = {
-    text: `Place this product into a realistic lifestyle photo based on the following description: "${prompt}". The product should look naturally integrated into the scene. Make the lighting on the product match the scene.`,
-  };
+    const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash-image',
+        contents: { parts: [imagePart, { text: prompt }] },
+        config: {
+            responseModalities: [Modality.IMAGE],
+        },
+    });
 
-  const response = await ai.models.generateContent({
-    model: MODELS.image,
-    contents: { parts: [imagePart, textPart] },
-    config: {
-        responseModalities: [Modality.IMAGE],
-    },
-  });
-
-  for (const part of response.candidates[0].content.parts) {
-    if (part.inlineData) {
-      return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+    const firstPart = response.candidates?.[0]?.content?.parts?.[0];
+    if (firstPart && firstPart.inlineData) {
+        const mimeType = firstPart.inlineData.mimeType;
+        const base64Data = firstPart.inlineData.data;
+        return `data:${mimeType};base64,${base64Data}`;
     }
-  }
-  throw new Error("No mockup image was generated.");
+    throw new Error('Failed to enhance photo. No image data returned.');
 };
 
-export const analyzeCompetition = async (userImagePart: Part, competitorImageParts: Part[]): Promise<string> => {
-  const prompt = `
-    You are an expert Etsy visual merchandising consultant.
-    The first image is from my Etsy listing. The subsequent images are from top-selling competitor listings found on Etsy.
+export const generateMockup = async (productImageFile: File, scenePrompt: string): Promise<string> => {
+    const ai = getAi();
+    const imagePart = await fileToGenerativePart(productImageFile);
+    const textPrompt = `Place the following product image into this scene: "${scenePrompt}". The product image has a transparent background. Make the final image look photorealistic.`;
 
-    Please provide a detailed, actionable analysis comparing my photo to the competitors. Focus on what makes the competitor photos successful and how I can improve my own. Structure your feedback into these sections:
+    const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash-image',
+        contents: { parts: [imagePart, { text: textPrompt }] },
+        config: {
+            responseModalities: [Modality.IMAGE],
+        },
+    });
 
-    ### Overall Impression & Market Fit
-    * First, give a brief, high-level summary. Does my photo look professional and fit in with the top sellers on Etsy for this type of product?
-
-    ### Strengths
-    * What are the strongest elements of my photo? What should I keep doing?
-
-    ### Areas for Improvement
-    * **Lighting & Color:** Is my lighting flat, harsh, or appealing? Is the color accurate? Compare it to the competitors' use of light (e.g., natural light, soft shadows, vibrant colors).
-    * **Composition & Staging:** How is my product framed? Is the angle effective? Analyze the props and background. Competitors often use specific props or lifestyle settings to create a mood. What can I learn from them?
-    * **Clarity & Focus:** Is the product sharp and in focus? Are the details clear? Is the background distracting?
-    * **Brand Identity & Storytelling:** Does my photo tell a story or convey a brand identity? How does this compare to the feeling evoked by the competitor images?
-
-    ### Actionable Recommendations
-    * Provide a numbered list of 3-5 specific, concrete steps I should take to elevate my product photography to the level of these top competitors. For example: "1. Shoot in the morning next to a large window for softer, natural light." or "2. Add a [specific prop like a coffee cup or plant] to create a cozy lifestyle scene."
-
-    Format the entire output in Markdown.
-  `;
-  
-  const response = await ai.models.generateContent({
-    model: MODELS.pro,
-    contents: { parts: [userImagePart, ...competitorImageParts, { text: prompt }] },
-  });
-
-  return response.text;
+    const firstPart = response.candidates?.[0]?.content?.parts?.[0];
+    if (firstPart && firstPart.inlineData) {
+        const mimeType = firstPart.inlineData.mimeType;
+        const base64Data = firstPart.inlineData.data;
+        return `data:${mimeType};base64,${base64Data}`;
+    }
+    throw new Error('Failed to generate mockup. No image data returned.');
 };
 
 export const generateAltText = async (imageFile: File): Promise<string> => {
-  const imagePart = await fileToGenerativePart(imageFile);
-  const prompt = "Generate a concise, descriptive, and SEO-friendly alt text for this product image. The alt text should be suitable for an e-commerce website and meet accessibility standards. Focus on the key visual features of the product.";
-  
-  const response = await ai.models.generateContent({
-    model: MODELS.flash,
-    contents: { parts: [imagePart, { text: prompt }] },
-  });
-  
-  return response.text.trim();
+    const ai = getAi();
+    const imagePart = await fileToGenerativePart(imageFile);
+    const prompt = 'Generate a concise, SEO-friendly alt text description for this product image. Focus on what the product is, its main features, and any important visual details. Do not use phrases like "Image of" or "A photo of".';
+
+    const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: { parts: [imagePart, { text: prompt }] },
+    });
+
+    return response.text;
+};
+
+export const analyzeCompetition = async (userImagePart: Part, competitorImageParts: Part[]): Promise<string> => {
+    const ai = getAi();
+    const prompt = `
+As an expert e-commerce visual strategist, analyze the provided product images. 
+The VERY FIRST image is my product. The subsequent images are from my top competitors.
+
+Provide a detailed visual analysis and actionable feedback for my product image. Structure your response in Markdown format with the following sections:
+
+### Overall Impression
+Give a brief, high-level summary of how my image compares to the competition.
+
+### Strengths
+Identify 2-3 specific aspects where my product photo excels. (e.g., lighting, clarity, composition).
+
+### Areas for Improvement
+Identify 2-3 key areas where my product photo is weaker than the competitors. Be specific. (e.g., "Competitor A's use of a lifestyle context makes the product more relatable," or "Competitor C's image has better color accuracy.")
+
+### Actionable Recommendations
+Provide a bulleted list of 3-5 concrete, actionable steps I can take to improve my product photography to better compete with these examples.
+    `;
+
+    const response = await ai.models.generateContent({
+        model: 'gemini-2.5-pro',
+        contents: { parts: [userImagePart, ...competitorImageParts, { text: prompt }] }
+    });
+    
+    return response.text;
+};
+
+export const generateVideoMockup = async (
+    productImageFile: File, 
+    scenePrompt: string, 
+    onProgress: (message: string) => void
+): Promise<string> => {
+    onProgress('Initializing video generation...');
+    const ai = getAi();
+
+    const base64Image = await fileToBase64(productImageFile);
+
+    let operation = await ai.models.generateVideos({
+        model: 'veo-3.1-fast-generate-preview',
+        prompt: `Create a short, photorealistic video of the following product in a dynamic scene. Scene description: "${scenePrompt}". The product should be the central focus.`,
+        image: {
+            imageBytes: base64Image,
+            mimeType: productImageFile.type,
+        },
+        config: {
+            numberOfVideos: 1,
+            resolution: '720p',
+            aspectRatio: '16:9',
+        }
+    });
+
+    onProgress('Video generation started. This may take a few minutes...');
+    let pollCount = 0;
+    while (!operation.done) {
+        pollCount++;
+        await new Promise(resolve => setTimeout(resolve, 10000));
+        onProgress(`Checking status... (Attempt ${pollCount})`);
+        operation = await ai.operations.getVideosOperation({ operation: operation });
+    }
+
+    onProgress('Video generation complete! Fetching video...');
+    const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
+    if (!downloadLink) {
+        throw new Error('Video generation failed or returned no URI.');
+    }
+
+    const videoResponse = await fetch(`${downloadLink}&key=${process.env.API_KEY}`);
+    if (!videoResponse.ok) {
+        throw new Error(`Failed to fetch video file: ${videoResponse.statusText}`);
+    }
+    const videoBlob = await videoResponse.blob();
+    
+    return URL.createObjectURL(videoBlob);
 };
